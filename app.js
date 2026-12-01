@@ -176,7 +176,17 @@ const addonManual = j => (j.addonManual || []).filter(a => (a.nama || '').trim()
 const addonTotal = j => addonRinci(j).reduce((s, a) => s + a.qty * a.harga, 0) + addonManual(j).reduce((s, a) => s + (Number(a.harga) || 0), 0);
 const addonTeks = j => [...addonRinci(j).map(a => `+${a.qty} ${a.satuan}`), ...addonManual(j).map(a => '+' + (a.nama.trim() || 'add-on'))].join(', ');
 const addonKet = j => [...addonRinci(j).map(a => `tambah ${a.qty} ${a.satuan}`), ...addonManual(j).map(a => a.nama.trim() || 'add-on')].join(' + ');
-const totalBooking = j => (cariPaket(j.jenis, j.paket)?.harga || 0) + addonTotal(j);
+// Diskon booking: persen diisi manual, memotong total akhir (paket + add-on)
+const diskonPersen = j => Math.min(100, Math.max(0, Number(j.diskonPersen) || 0));
+const subtotalBooking = j => (cariPaket(j.jenis, j.paket)?.harga || 0) + addonTotal(j);
+const diskonBooking = j => Math.round(subtotalBooking(j) * diskonPersen(j) / 100);
+const totalBooking = j => subtotalBooking(j) - diskonBooking(j);
+// add-on & diskon booking → satu kolom Tambahan di pemasukan (fee ikut dihitung dari harga setelah diskon)
+function tambahanBooking(j) {
+  const add = addonTotal(j), dis = diskonBooking(j); if (!add && !dis) return null;
+  const net = add - dis, ket = [addonKet(j), dis ? 'disc ' + diskonPersen(j) + '%' : ''].filter(Boolean).join(' + ');
+  return { tambahan: 'ADA', tipeTambah: net < 0 ? 'diskon' : 'tambah', tanda: net < 0 ? '-' : '+', nominal: net, ket };
+}
 // Sistem DP: pemasukan berstatus 'dp' tidak dihitung pemasukan bulan itu, tapi masuk Catatan DP.
 // Saat lunas, total penuh dicatat di bulan pelunasan (tanggal & laporan bulan pindah ke tanggal lunas).
 const sudahLunas = m => m.bayar !== 'dp';
@@ -1021,7 +1031,8 @@ function formJadwal() {
         </div>`)}
       ${bagian(2, 'Paket', 'Jenis paket dan paket berapa yang diambil', `
         ${fld('Jenis paket', pilihan('jenis', daftarJenis(), d.jenis), { wajib: true })}
-        <div class="f"><span>Paket berapa <em>*</em></span>${kartuPaket(d.jenis, d.paket)}</div>`)}
+        <div class="f"><span>Paket berapa <em>*</em></span>${kartuPaket(d.jenis, d.paket)}</div>
+        ${fld('Diskon', `<div class="diskon-in"><input type="number" min="0" max="100" step="any" inputmode="decimal" data-f="diskonPersen" value="${d.diskonPersen || ''}" placeholder="0" aria-label="Diskon persen"><b>%</b></div>`, { bantu: 'opsional · isi manual, langsung memotong total' })}`)}
       ${bagian(3, 'Add-on', 'Tambahan di luar paket — jumlah bisa diketik', `<div class="addon-list">${addonRows}${manualRows}</div>
         <button type="button" class="tambah-baris" data-act="tambahAddonManual">+ Add-on lain (isi manual)</button>`)}
       ${bagian(4, 'Tanggal', 'Tanggal booking otomatis, tanggal fotoshoot diisi manual', `
@@ -1069,6 +1080,7 @@ function ringkasJadwal() {
     <div class="row"><span>${p ? esc(d.jenis.replace(/^Paket /, '') + ' · ' + p.paket) : 'Paket belum dipilih'}</span><span class="tnum">${rp(p?.harga || 0)}</span></div>
     ${addonRinci(d).map(a => `<div class="row"><span>+${a.qty} ${esc(a.satuan)} × ${rp(a.harga)}</span><span class="tnum">${rp(a.qty * a.harga)}</span></div>`).join('')}
     ${addonManual(d).map(a => `<div class="row"><span>+ ${esc(a.nama.trim() || 'add-on')}</span><span class="tnum">${rp(a.harga)}</span></div>`).join('')}
+    ${diskonBooking(d) ? `<div class="row diskon"><span>Diskon ${diskonPersen(d)}%</span><span class="tnum">− ${rp(diskonBooking(d))}</span></div>` : ''}
     <div class="row sub-total"><span>Tanggal</span></div>
     <div class="row"><span>Booking</span><span>${d.tglBooking ? esc(tglPendek(d.tglBooking)) : '—'}</span></div>
     <div class="row"><span>Fotoshoot</span><b>${d.tanggal ? esc(tglPanjang(d.tanggal)) : '—'}${d.jam ? ' · ' + esc(d.jam) : ''}</b></div>
@@ -1080,7 +1092,7 @@ const dpAwalNilai = () => F.dpAwalManual ? Number(F.dpAwal) || 0 : naik500(total
 function buatPemasukanJadwal(j, bayar, dp) {
   const m = { id: uid(), tanggal: hariIni, waktu: jamSekarang(), bulan: bulanDari(hariIni), customer: j.customer, jenisJual: /pas photo/i.test(j.jenis) ? 'PAS PHOTO' : 'PAKET', jenis: j.jenis, paket: j.paket, qty: 1,
     nilai: cariPaket(j.jenis, j.paket)?.harga || 0, item: '', tambahan: 'TIDAK', ket: '', nominal: 0, tipeTambah: 'diskon', fotografer: j.fotografer || '', feeRp: 0, feeManual: false, editor: '', feeEdit: 0, cetak: [], jadwalId: j.id, bayar, dp: 0, dpManual: false };
-  const add = addonTotal(j); if (add) Object.assign(m, { tambahan: 'ADA', tipeTambah: 'tambah', nominal: add, ket: addonKet(j) });
+  const tb = tambahanBooking(j); if (tb) { delete tb.tanda; Object.assign(m, tb); }
   m.feeRp = feeOtomatis(m);
   if (bayar === 'dp') Object.assign(m, { dp: Math.min(dp, jumlahMasuk(m)), dpManual: true, tglDp: m.tanggal });
   cap(m, true); S.masuk.push(m);
@@ -1191,8 +1203,8 @@ function masukBaru(dari, bayar = 'lunas') {
     item: '', tambahan: 'TIDAK', ket: '', nominal: 0, tipeTambah: 'diskon', tanda: '-', fotografer: '', feeRp: 0, feeManual: false, editor: '', feeEdit: 0, cetak: [], jadwalId: '', bayar, dp: 0, dpManual: false };
   if (dari) {
     Object.assign(F, { customer: dari.customer, jenis: dari.jenis, paket: dari.paket, fotografer: dari.fotografer, jadwalId: dari.id, jenisJual: /pas photo/i.test(dari.jenis) ? 'PAS PHOTO' : 'PAKET' });
-    const add = addonTotal(dari);   // add-on booking → Tambahan "biaya tambahan" (ikut dihitung fee, seperti Excel)
-    if (add) Object.assign(F, { tambahan: 'ADA', tipeTambah: 'tambah', tanda: '+', nominal: add, ket: addonKet(dari) });
+    const tb = tambahanBooking(dari);   // add-on (+) & diskon (−) booking → Tambahan (ikut dihitung fee, seperti Excel)
+    if (tb) Object.assign(F, tb);
   }
   else { const j = jenisUntuk(F.jenisJual)[0] || ''; F.jenis = j; F.paket = paketDari(j)[0]?.paket || ''; }
   isiHarga(); formJenis = 'masuk'; bukaModal(formMasuk(), 'lebar');

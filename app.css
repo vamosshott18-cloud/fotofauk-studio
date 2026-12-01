@@ -869,3 +869,8 @@ h1{font-size:26px} h2{font-size:18px}
 .bk-isi .dc-uk{color:var(--teal-s)!important;font-weight:700;white-space:normal!important}
 .bk-isi .dc-cat{white-space:normal!important;color:var(--muted)!important}
 .chip.dc0{background:#FDF3C4;color:#6B5400}.chip.dc1{background:var(--pale);color:var(--teal-s)}.chip.dc2{background:var(--teal);color:#fff}
+
+.diskon-in{display:flex;align-items:center;gap:8px;max-width:160px}
+.diskon-in input{text-align:right}
+.diskon-in b{font-size:16px;color:var(--ink-2,#555)}
+.ringkas .row.diskon span:last-child{color:#C2410C}

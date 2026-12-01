@@ -61,7 +61,7 @@ async function sinkron() {
       if (awal.rows.length) {
         KOLEKSI.forEach(k => { S[k] = []; });
         terkirim = {};
-        awal.rows.forEach(r => { terapkan(r); if (!r.hapus) terkirim[r.koleksi + '|' + r.id] = JSON.stringify(r.data); });
+        awal.rows.filter(r => r.koleksi === 'setelan' || KOLEKSI.includes(r.koleksi)).forEach(r => { terapkan(r); if (!r.hapus) terkirim[r.koleksi + '|' + r.id] = JSON.stringify(r.data); });
         sejak = awal.waktu; simpanStatus(); simpanLokal(); segarkan();
       }
     }
@@ -74,6 +74,7 @@ async function sinkron() {
       const k = r.koleksi + '|' + r.id;
       if (dikirim.has(k)) return;                                            // baris kita sendiri
       if (k in lokalKini && lokalKini[k] !== terkirim[k] && terkirim[k] !== undefined) return;   // ada ubahan lokal yang belum terkirim → kirim nanti
+      if (r.koleksi !== 'setelan' && !KOLEKSI.includes(r.koleksi)) return;   // koleksi lain (mis. arsip) dibiarkan di Sheet
       terapkan(r); berubah = true;
       if (r.hapus) delete terkirim[k]; else terkirim[k] = JSON.stringify(r.data);
     });
