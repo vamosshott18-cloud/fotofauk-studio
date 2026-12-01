@@ -1213,7 +1213,13 @@ const jenisUntuk = jual => daftarJenis().filter(j => jual === 'PAS PHOTO' ? /pas
 function isiHarga() {
   const p = cariPaket(F.jenis, F.paket);
   if (F.jenisJual !== 'CETAK') F.nilai = p ? p.harga : 0;
-  hitungFee();
+  terapkanDiskonMasuk(); hitungFee();
+}
+function terapkanDiskonMasuk() {
+  const pr = Math.min(100, Math.max(0, Number(F.diskonPersen) || 0));
+  if (F.tambahan !== 'ADA' || F.tipeTambah !== 'diskon' || !pr) return;
+  F.tanda = '-'; F.nominal = -Math.round((Number(F.nilai) || 0) * pr / 100);
+  if (!F.ket || /^disc [\d.,]+%$/.test(F.ket)) F.ket = 'disc ' + pr + '%';
 }
 function hitungFee() { if (!F.feeManual) F.feeRp = feeOtomatis(F); if (F.bayar === 'dp' && !F.dpManual) F.dp = dpOtomatis(F); }
 
@@ -1276,6 +1282,7 @@ function formMasuk() {
         ${saklar('tambahan', d.tambahan === 'ADA', 'Ada tambahan / potongan')}
         ${d.tambahan === 'ADA' ? `
           ${segPenuh('tipeTambah', Object.entries(TIPE_TAMBAH), d.tipeTambah)}
+          ${d.tipeTambah === 'diskon' ? fld('Diskon', `<div class="diskon-in"><input type="number" min="0" max="100" step="any" inputmode="decimal" data-f="diskonPersen" value="${d.diskonPersen || ''}" placeholder="0" aria-label="Diskon persen"><b>%</b></div>`, { bantu: 'isi persen, nominal potongan terisi otomatis dari nilai penjualan' }) : ''}
           <div class="grid2">
             ${fld('Keterangan', `<input data-f="ket" value="${esc(d.ket)}" placeholder="${d.tipeTambah === 'diskon' ? 'disc 15%' : d.tipeTambah === 'dp' ? 'dp 50 bulan lalu' : 'tambah 2 orang'}">`)}
             <div class="f"><span>Nominal</span><div class="nominal">${seg('tanda', [['-', '−'], ['+', '+']], d.tanda)}${uang('nominalAbs', Math.abs(d.nominal))}</div><small class="bantu">− mengurangi, + menambah jumlah</small></div>
@@ -1463,7 +1470,8 @@ const AKSI = {
       if (k === 'paket') isiHarga();
       if (k === 'bayar' && v === 'dp' && !F.dpManual) F.dp = dpOtomatis(F);
       if (k === 'jenisJual') { if (v === 'CETAK') { F.jenis = ''; F.paket = ''; F.nilai = 0; F.fotografer = ''; } else { F.jenis = jenisUntuk(v)[0] || ''; F.paket = paketDari(F.jenis)[0]?.paket || ''; isiHarga(); } }
-      if (k === 'tipeTambah') { F.tanda = v === 'diskon' ? '-' : v === 'tambah' ? '+' : F.tanda; F.nominal = (F.tanda === '-' ? -1 : 1) * Math.abs(F.nominal); }
+      if (k === 'tipeTambah') { F.tanda = v === 'diskon' ? '-' : v === 'tambah' ? '+' : F.tanda; F.nominal = (F.tanda === '-' ? -1 : 1) * Math.abs(F.nominal); if (v !== 'diskon') F.diskonPersen = ''; }
+      if (k === 'tanda' && v === '+') F.diskonPersen = '';
       hitungFee();
     }
     if (formJenis === 'keluar' && k === 'jenis') { F.fotografer = ''; F.cUkuran = []; }
@@ -1579,11 +1587,19 @@ document.addEventListener('input', e => {
   if (k === 'nominalAbs') F.nominal = (F.tanda === '-' ? -1 : 1) * v;
   else F[k] = v;
   if (formJenis === 'masuk') {
+    if (k === 'nominalAbs') { F.diskonPersen = ''; const di = document.querySelector('[data-f=diskonPersen]'); if (di) di.value = ''; }
+    if (k === 'diskonPersen' || k === 'nilai') {
+      terapkanDiskonMasuk();
+      if (k === 'diskonPersen' && Number(F.diskonPersen)) {
+        const na = document.querySelector('[data-f=nominalAbs]'); if (na) na.value = titik(Math.abs(F.nominal));
+        const kt = document.querySelector('[data-f=ket]'); if (kt) kt.value = F.ket;
+      }
+    }
     if (k === 'dp') F.dpManual = true;
     if (k === 'feeRp') F.feeManual = true; else hitungFee();
     if (F.bayar === 'dp') { const di = document.querySelector('[data-f=dp]'); if (di && k !== 'dp') di.value = titik(F.dp); const sd = $('#sisaDp'); if (sd) sd.textContent = rp(sisaTagihan(F)); }
     if (k === 'tanggal' && v) F.bulan = bulanDari(v);
-    if (k === 'feeRp' || k === 'feeEdit' || k === 'nilai' || k === 'qty' || k === 'nominalAbs') {
+    if (k === 'feeRp' || k === 'feeEdit' || k === 'nilai' || k === 'qty' || k === 'nominalAbs' || k === 'diskonPersen') {
       const inp = document.querySelector('[data-f=feeRp]'); if (inp && k !== 'feeRp') inp.value = titik(F.feeRp);
     }
     $('#ringkas').innerHTML = ringkasMasuk();
